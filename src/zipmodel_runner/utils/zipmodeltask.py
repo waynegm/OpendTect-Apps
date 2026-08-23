@@ -3,12 +3,12 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
+import sys
 import time
-from dataclasses import dataclass
-from shlex import join
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
-from dgbpy.zipmodelbase import load_modelimpl
 from odbind.seismic3d import MergeMode, Seismic3D
 from odbind.survey import Survey
 from PySide6.QtCore import Slot
@@ -31,6 +31,7 @@ class ZipModelTaskPars(JobPars):
     merge_mode: int
     property_names: str
     formats: list[str]
+    parameters: dict[str, Any] = field(default_factory=dict)
 
 class ZipModelTask(JobTask):
     def __init__(self, row: int, pars: ZipModelTaskPars):
@@ -41,11 +42,16 @@ class ZipModelTask(JobTask):
         try:
             if not isinstance(self.pars, ZipModelTaskPars ):
                 return
-            zipmodel = load_modelimpl(self.pars.model_path)
-            survey = Survey(self.pars.survey_name)
+            sys.path.insert(0,self.pars.model_path)
+            from zipmodel import (  # pyright: ignore[reportMissingImports]
+                ZipModel,  # pyright: ignore[reportUnknownVariableType]
+            )
+            params = self.pars.parameters if self.pars.parameters else None
+            zipmodel = ZipModel(params)  # pyright: ignore[reportUnknownVariableType]
+            survey = Survey(self.pars.survey_name)  # pyright: ignore[reportUnknownVariableType]
             Seismic3D.use_xarray = False
-            inputvols = [Seismic3D(survey, volume_name) for volume_name in self.pars.input_volume_names]
-            zistime = inputvols[0].zistime
+            inputvols = [Seismic3D(survey, volume_name) for volume_name in self.pars.input_volume_names]  # pyright: ignore[reportUnknownVariableType]
+            zistime = inputvols[0].zistime  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
             chunksets = []
             for inputvol in inputvols:
                 chunk = inputvol.chunk

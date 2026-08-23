@@ -8,7 +8,7 @@ import numpy as np
 import pyqtgraph as pg
 from odbind.seismic3d import Seismic3D
 from odbind.survey import Survey
-from PySide6.QtCore import Qt, Signal, SignalInstance
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QPainter, QTransform
 from PySide6.QtWidgets import (
     QDoubleSpinBox,

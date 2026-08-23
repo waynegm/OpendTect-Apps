@@ -3,6 +3,8 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
+from typing import Any
+
 from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -281,3 +283,99 @@ class uiSpinBoxRowWidget(QWidget):
         if checked:
             val = self.spinners[0].value()
             self.set_values(tuple([val for _ in self.spinners]))
+
+
+class uiDynamicParamsWidget(QWidget):
+    """A container widget that dynamically creates controls from a parameters specification."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._param_widgets: dict[str, tuple[str, QWidget]] = {}
+
+    def clear(self):
+        """Remove and delete all dynamically generated parameter widgets."""
+        while self._layout.count() > 0:
+            item = self._layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._param_widgets.clear()
+
+    def set_parameters(self, params: dict[str, dict[str, Any]] | None):
+        """Constructs widgets according to the parameters dictionary."""
+        self.clear()
+        if not params or not isinstance(params, dict):
+            return
+
+        for name, param_info in params.items():
+            if not isinstance(param_info, dict):
+                continue
+            ptype = param_info.get("type", "text")
+            label = param_info.get("label", name)
+            help_text = param_info.get("help")
+            default_val = param_info.get("value")
+
+            widget: QWidget | None = None
+
+            if ptype == "option":
+                widget = uiLabelledComboBox(label=label, above=True)
+                values = param_info.get("values", [])
+                if values:
+                    widget.addItems([str(v) for v in values])
+                if default_val is not None:
+                    widget.setCurrentText(str(default_val))
+
+            elif ptype == "number":
+                widget = uiSpinBoxRowWidget(prefix=[""], label=label, withsym=False, above=True)
+                values = param_info.get("values")
+                if values and len(values) >= 3:
+                    widget.set_range(-1, int(values[0]), int(values[1]), int(values[2]))
+                if default_val is not None:
+                    widget.set_values((int(default_val),))
+
+            elif ptype == "text":
+                widget = uiLabelledLineEdit(label=label, above=True)
+                if default_val is not None:
+                    widget.setText(str(default_val))
+
+            elif ptype == "boolean":
+                widget = QCheckBox(label)
+                if default_val is not None:
+                    widget.setChecked(bool(default_val))
+
+            if widget is not None:
+                if help_text:
+                    widget.setToolTip(str(help_text))
+                self._layout.addWidget(widget)
+                self._param_widgets[name] = (ptype, widget)
+
+    def get_values(self) -> dict[str, Any]:
+        """Returns a dictionary containing the current values of all parameters."""
+        values: dict[str, Any] = {}
+        for name, (ptype, widget) in self._param_widgets.items():
+            if ptype == "option":
+                values[name] = widget.currentText()
+            elif ptype == "number":
+                vals = widget.get_values()
+                values[name] = vals[0] if vals else 0
+            elif ptype == "text":
+                values[name] = widget.text()
+            elif ptype == "boolean":
+                values[name] = widget.isChecked()
+        return values
+
+    def set_values(self, values: dict[str, Any]):
+        """Sets the values of the parameter widgets."""
+        for name, val in values.items():
+            if name in self._param_widgets:
+                ptype, widget = self._param_widgets[name]
+                if ptype == "option":
+                    widget.setCurrentText(str(val))
+                elif ptype == "number":
+                    widget.set_values((int(val),))
+                elif ptype == "text":
+                    widget.setText(str(val))
+                elif ptype == "boolean":
+                    widget.setChecked(bool(val))

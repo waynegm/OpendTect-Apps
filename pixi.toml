@@ -9,8 +9,7 @@ preview = ["pixi-build"]
 
 [activation.env]
 ODPYTHON = "/home/wayne/Development/dGB/odmain/OpendTect/inst/bin/python"
-DGBPYTHON = "/home/wayne/Development/dGB/dgbpy-dev/dgbpy-main"
-PYTHONPATH = "${PIXI_PROJECT_ROOT}/src:$DGBPYTHON:$ODPYTHON"
+PYTHONPATH = "${PIXI_PROJECT_ROOT}/src:$ODPYTHON"
 
 [dependencies]
 python = "<3.13"

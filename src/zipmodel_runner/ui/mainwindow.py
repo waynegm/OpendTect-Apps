@@ -24,7 +24,7 @@ from shared.uiodbind import (
     Range3DSelGrp,
     SurveySel,
 )
-from shared.uitools import uiFileSel, uiSpinBoxRowWidget
+from shared.uitools import uiDynamicParamsWidget, uiFileSel, uiSpinBoxRowWidget
 from zipmodel_runner.utils.zipmodeltask import ZipModelTask, ZipModelTaskPars
 
 
@@ -121,6 +121,8 @@ class MainWindow(QMainWindow):
         except RuntimeError:
             self.worker = None
 
+        self.add_button.setEnabled(False)
+        self.extra_params.clear()
         self.filesel.button.setEnabled(False)
         zipmodel_path = self.filesel.path()
         self.worker = ZipModelInfoReader(zipmodel_path)
@@ -131,6 +133,7 @@ class MainWindow(QMainWindow):
         self.worker.start()
 
     def on_error(self, errormsg):
+        self.extra_params.clear()
         QMessageBox.critical(self, "Error", errormsg)
 
     def on_modelinfo_loaded(self, modelinfo):
@@ -179,7 +182,8 @@ class MainWindow(QMainWindow):
             overlap=self.overlap.get_values(),
             merge_mode=self.mergemode.currentIndex(),
             property_names=self.modelinfo["output_names"],
-            formats=self.outputgrp.get_translators()
+            formats=self.outputgrp.get_translators(),
+            parameters=self.extra_params.get_values(),
         )
 
     def make_params(self):
@@ -199,6 +203,8 @@ class MainWindow(QMainWindow):
         self.overlap.set_range(-1, 0, 60, 1)
         self.overlap.set_values((10,10,10,))
         self.param_layout.addWidget(self.overlap)
+        self.extra_params = uiDynamicParamsWidget()
+        self.param_layout.addWidget(self.extra_params)
 
     def update_params(self, modelinfo):
         self.mergemode.initui()
@@ -210,3 +216,5 @@ class MainWindow(QMainWindow):
             else:
                 chunksz.append(sz)
         self.chunksz.set_values(tuple(chunksz))
+        params = modelinfo.get("parameters", {})
+        self.extra_params.set_parameters(params)

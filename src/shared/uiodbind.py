@@ -338,7 +338,7 @@ class ODObjectSelDlg(QDialog):
         return self.translator.currentText()
 
 def odbind_found() -> bool:
-    if find_spec("odbind") is None or find_spec("dgbpy") is None:
+    if find_spec("odbind") is None:
         seldir = QFileDialog.getExistingDirectory(
             None,
             caption="Select the OpendTect Pro installation root",
@@ -349,4 +349,4 @@ def odbind_found() -> bool:
             odpython_path = os.path.join(seldir, "bin", "python")
             if os.path.exists(odpython_path) and odpython_path not in sys.path:
                 sys.path.insert(0, odpython_path)
-    return find_spec("odbind") is not None and find_spec("dgbpy") is not None
+    return find_spec("odbind") is not None
