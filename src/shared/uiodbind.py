@@ -32,27 +32,27 @@ Shape = namedtuple('Shape', ['ninl', 'ncrl', 'nz'])
 Sampling = namedtuple('Sampling', ['inlrg', 'crlrg', 'zrg'])
 
 class SurveySel(uiLabelledComboBox):
-    def __init__(self, label:str="Survey", above:bool=True, parent=None):
+    def __init__(self, label:str="Survey", above:bool=True, parent: QWidget|None=None):
         super().__init__(label=label, above=above, parent=parent)
         self.addItems(Survey.names())
         self.setCurrentIndex(0)
 
 class Seismic3DSel(uiLabelledComboBox):
-    def __init__(self, label:str="Input Volume", above:bool=True, parent=None):
+    def __init__(self, label:str="Input Volume", above:bool=True, parent: QWidget|None=None):
         super().__init__(label=label, above=above, parent=parent)
 
     def setSurvey(self, text:str):
-        self.blockSignals(True)
+        _ = self.blockSignals(True)
         self.clear()
         self.addItems(Seismic3D.names(Survey(text)))
         self.setCurrentIndex(0)
-        self.blockSignals(False)
+        _ = self.blockSignals(False)
 
 class MultiSeismic3DInputSelGrp(QGroupBox):
-    def __init__(self, surveysel: SurveySel, title:str="Input Volumes", parent=None):
+    def __init__(self, surveysel: SurveySel, title:str="Input Volumes", parent: QWidget|None=None):
         super().__init__(title, parent=parent)
-        self._surveysel = surveysel
-        self._layout = QVBoxLayout()
+        self._surveysel: SurveySel = surveysel
+        self._layout: QVBoxLayout = QVBoxLayout()
         self._layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(self._layout)
         self.update_inputs()
@@ -65,14 +65,14 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
             if widget:
                 if isinstance(widget, Seismic3DSel):
                     try:
-                        self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
+                        _ = self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
                     except RuntimeError:
                         pass
                 widget.deleteLater()
 
         while self._layout.count()<len(names):
             entry = Seismic3DSel()
-            self._surveysel.currentTextChanged.connect(entry.setSurvey)
+            _ = self._surveysel.currentTextChanged.connect(entry.setSurvey)
             entry.setSurvey(self._surveysel.currentText())
             self._layout.addWidget(entry)
 
@@ -84,7 +84,7 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
                 widget.label.adjustSize()
 
     def get_inputs(self) -> list[str]:
-        inputs = []
+        inputs: list[str] = []
         for idx in range(self._layout.count()):
             layout_item = self._layout.itemAt(idx)
             widget = layout_item.widget()
@@ -104,10 +104,10 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
         return Sampling(*ranges)
 
 class MultiSeismic3DOutputSelGrp(QGroupBox):
-    def __init__(self, surveysel: SurveySel, title:str="Output Volumes", parent=None):
+    def __init__(self, surveysel: SurveySel, title:str="Output Volumes", parent: QWidget|None = None):
         super().__init__(title, parent)
-        self._surveysel = surveysel
-        self._layout = QVBoxLayout()
+        self._surveysel: SurveySel = surveysel
+        self._layout: QVBoxLayout = QVBoxLayout()
         self._layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(self._layout)
         self.update_outputs()
@@ -120,14 +120,14 @@ class MultiSeismic3DOutputSelGrp(QGroupBox):
             if widget:
                 if isinstance(widget, Seismic3DSel):
                     try:
-                        self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
+                        _ = self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
                     except RuntimeError:
                         pass
                 widget.deleteLater()
 
         while self._layout.count()<len(names):
             entry = ODObjectSel(translatorgrp="Seismic Data")
-            self._surveysel.currentTextChanged.connect(entry.setSurvey)
+            _ = self._surveysel.currentTextChanged.connect(entry.setSurvey)
             entry.setSurvey(self._surveysel.currentText())
             self._layout.addWidget(entry)
 
@@ -139,7 +139,7 @@ class MultiSeismic3DOutputSelGrp(QGroupBox):
                 widget.label.adjustSize()
 
     def get_outputs(self) -> list[str]:
-        outputs = []
+        outputs: list[str] = []
         for idx in range(self._layout.count()):
             layout_item = self._layout.itemAt(idx)
             widget = layout_item.widget()
@@ -148,7 +148,7 @@ class MultiSeismic3DOutputSelGrp(QGroupBox):
         return outputs
 
     def get_translators(self) -> list[str]:
-        transls = []
+        transls: list[str] = []
         for idx in range(self._layout.count()):
             layout_item = self._layout.itemAt(idx)
             widget = layout_item.widget()
@@ -157,20 +157,20 @@ class MultiSeismic3DOutputSelGrp(QGroupBox):
         return transls
 
 class Range3DSelGrp(QGroupBox):
-    rangeChanged = Signal(Sampling)
+    rangeChanged: Signal = Signal(Sampling)
 
     def __init__(self, surveysel: SurveySel, title: str="Process Range", withstep: bool=False,
-                 stepsnap:bool=False, parent=None):
+                 stepsnap:bool=False, parent: QWidget|None=None):
         super().__init__(title, parent=parent)
-        self._surveysel = surveysel
-        self._ranges = []
-        self._layout = QVBoxLayout()
+        self._surveysel: SurveySel = surveysel
+        self._ranges: list[uiSpinBoxRowWidget] = []
+        self._layout: QVBoxLayout = QVBoxLayout()
         self.setLayout(self._layout)
         self._layout.setContentsMargins(5, 5, 5, 5)
-        self._withstep = withstep
-        self._stepsnap = stepsnap
+        self._withstep: bool = withstep
+        self._stepsnap: bool = stepsnap
         self.make_ui()
-        self._surveysel.currentTextChanged.connect(self._on_survey_changed)
+        _ = self._surveysel.currentTextChanged.connect(self._on_survey_changed)
         self._on_survey_changed(surveysel.currentText())
 
     def _on_survey_changed(self, surveynm: str):
@@ -183,9 +183,9 @@ class Range3DSelGrp(QGroupBox):
         for range in self._ranges:
             values = range.get_values()
             if values[1] < values[0]:
-                range.blockSignals(True)
+                _ = range.blockSignals(True)
                 range.set_values((values[0], values[0]))
-                range.blockSignals(False)
+                _ = range.blockSignals(False)
         self.rangeChanged.emit(self.get_ranges())
 
     def set_world_range(self, ranges: Sampling):
@@ -194,12 +194,12 @@ class Range3DSelGrp(QGroupBox):
                 rng.set_range(ridx, *ranges[idx])
 
     def make_ui(self):
-        for idx, name in enumerate(("Inlines", "Crosslines", "Z")):
+        for name in ("Inlines", "Crosslines", "Z"):
             if self._withstep:
                 range = uiSpinBoxRowWidget(label=name, above=False, withsym=False, prefix=("start", "stop", "step"))
             else:
-                range = uiSpinBoxRowWidget(label=name, above=False, withsym=False, prefix=["start", "stop"])
-            range.valuesChanged.connect(self._on_range_change)
+                range = uiSpinBoxRowWidget(label=name, above=False, withsym=False, prefix=("start", "stop"))
+            _ = range.valuesChanged.connect(self._on_range_change)
             self._ranges.append(range)
             self._layout.addWidget(range)
 
@@ -214,12 +214,12 @@ class Range3DSelGrp(QGroupBox):
         return Sampling(self._ranges[0].get_values(), self._ranges[1].get_values(), self._ranges[2].get_values())
 
 class ChunkMergeMode(uiLabelledComboBox):
-    def __init__(self, label:str="Merge Mode", above:bool=True, parent=None):
+    def __init__(self, label:str="Merge Mode", above:bool=True, parent: QWidget|None=None):
         super().__init__(label=label, above=above, parent=parent)
 
     def initui(self):
         self.clear()
-        modes = [mode.name for mode in MergeMode]
+        modes: list[str] = [mode.name for mode in MergeMode]
         self.addItems(modes)
         self.setCurrentIndex(MergeMode.Blend)
 
@@ -228,11 +228,11 @@ class ODObjectSel(QWidget):
             translatorgrp: str="Seismic Data",
             label:str="Object",
             above:bool=True,
-            parent=None):
+            parent: QWidget|None=None):
         super().__init__(parent)
-        self.translatorgrp = translatorgrp
-        self.above = above
-        self.input = QComboBox()
+        self.translatorgrp: str = translatorgrp
+        self.above: bool = above
+        self.input: QComboBox = QComboBox()
         self.input.setEditable(True)
         self.input.setDuplicatesEnabled(False)
         self.input.setInsertPolicy(QComboBox.InsertPolicy.InsertAtCurrent)
@@ -240,9 +240,9 @@ class ODObjectSel(QWidget):
         self.input.setMaxVisibleItems(10)
         self.input.setStyleSheet("QComboBox { combobox-popup: 0; }")
         self.input.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.button = QPushButton("Select")
-        self.button.clicked.connect(self.show_dialog)
-        self.label = QLabel(label)
+        self.button: QPushButton = QPushButton("Select")
+        _ = self.button.clicked.connect(self.show_dialog)
+        self.label: QLabel = QLabel(label)
         self.label.setBuddy(self.input)
         if above:
             labelled_layout = QVBoxLayout(self)
@@ -272,7 +272,7 @@ class ODObjectSel(QWidget):
         dlg = ODObjectSelDlg(self.survey, self.translatorgrp, caption=caption, parent=self)
         dlg.clear()
         dlg.addItems(Survey(self.survey).get_object_names(self.translatorgrp))
-        dlg.exec()
+        _ = dlg.exec()
         if dlg.result()==QDialog.DialogCode.Accepted:
             if self.input.findText(dlg.text())==-1:
                 self.input.addItem(dlg.text())
@@ -292,16 +292,16 @@ class ODObjectSelDlg(QDialog):
         label:str="Object",
         above:bool=True,
         caption: str="Select an Object",
-        parent=None):
+        parent: QWidget|None = None):
         super().__init__(parent)
         self.setWindowTitle(caption)
-        self.object_list = QListWidget()
+        self.object_list: QListWidget = QListWidget()
         sp = self.object_list.sizePolicy()
         sp.setVerticalPolicy(QSizePolicy.Policy.Expanding)
         self.object_list.setSizePolicy(sp)
-        self.translator = uiLabelledComboBox(label="Write to", above=False)
+        self.translator: uiLabelledComboBox = uiLabelledComboBox(label="Write to", above=False)
         self.translator.addItems(Survey.translkeys(trgrpnm, False))
-        self.object_name = uiLabelledLineEdit(label="Name", above=False)
+        self.object_name: uiLabelledLineEdit = uiLabelledLineEdit(label="Name", above=False)
         main_layout = QVBoxLayout()
         form_layout = QFormLayout()
         form_layout.addRow("", self.object_list)
@@ -311,16 +311,16 @@ class ODObjectSelDlg(QDialog):
         main_layout.addStretch()
         main_layout.addWidget(self.translator)
         main_layout.addWidget(self.object_name)
-        self.object_list.currentTextChanged.connect(self.object_name.setText)
+        _ = self.object_list.currentTextChanged.connect(self.object_name.setText)
 
-        button_layout = QHBoxLayout()
-        self.ok_button = QPushButton("OK")
-        self.cancel_button = QPushButton("Cancel")
+        button_layout: QHBoxLayout = QHBoxLayout()
+        self.ok_button: QPushButton = QPushButton("OK")
+        self.cancel_button: QPushButton = QPushButton("Cancel")
         button_layout.addWidget(self.ok_button)
         button_layout.addWidget(self.cancel_button)
         main_layout.addLayout(button_layout)
-        self.ok_button.clicked.connect(self.accept)
-        self.cancel_button.clicked.connect(self.reject)
+        _ = self.ok_button.clicked.connect(self.accept)
+        _ = self.cancel_button.clicked.connect(self.reject)
 
         self.setLayout(main_layout)
         self.textChanged = self.object_name.textChanged

@@ -2,11 +2,13 @@
 # Copyright (C) 2026 Wayne Mogg All rights reserved.
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
+from typing import ClassVar
+
 import numpy as np
 import pyqtgraph as pg
 from odbind.seismic3d import Seismic3D
 from odbind.survey import Survey
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtGui import QPainter, QTransform
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
@@ -16,11 +18,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.uiodbind import (
+from .uiodbind import (
     Seismic3DSel,
     SurveySel,
 )
-from shared.uitools import uiLabelledComboBox, uiSpinBoxRowWidget
+from .uitools import uiLabelledComboBox, uiSpinBoxRowWidget
 
 
 def cmap_fault_red():
@@ -42,21 +44,21 @@ CMAPS = {
 }
 
 class uiColorBarWidget(QWidget):
-    colorMapChanged = Signal(str)
-    clipChanged = Signal()
+    colorMapChanged: Signal = Signal(str)
+    clipChanged: Signal = Signal()
 
-    def __init__(self, cmapdefault="Fault-Red", parent=None):
+    def __init__(self, cmapdefault: str="Fault-Red", parent: QWidget|None=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        self.cmaps = uiLabelledComboBox(label="", above=False)
+        self.cmaps: uiLabelledComboBox = uiLabelledComboBox(label="", above=False)
         self.cmaps.addItems(list(CMAPS.keys()))
         self.cmaps.setCurrentText(cmapdefault)
-        self.clipmode = uiLabelledComboBox(label="", above=False)
+        self.clipmode: uiLabelledComboBox = uiLabelledComboBox(label="", above=False)
         self.clipmode.addItems(["PercClip", "StdClip", "RangeClip"])
-        self.lo_spin = QDoubleSpinBox()
-        self.hi_spin = QDoubleSpinBox()
+        self.lo_spin: QDoubleSpinBox = QDoubleSpinBox()
+        self.hi_spin: QDoubleSpinBox = QDoubleSpinBox()
         for sb in (self.lo_spin, self.hi_spin):
             sb.setMaximumWidth(80)
             sb.setRange(0.0, 100.0)
@@ -70,14 +72,14 @@ class uiColorBarWidget(QWidget):
         layout.addWidget(self.hi_spin)
 
         self.colorMapChanged = self.cmaps.currentTextChanged
-        self.clipmode.currentTextChanged.connect(self._on_clipmode_change)
-        self.lo_spin.valueChanged.connect(self._emit_clipchanged)
-        self.hi_spin.valueChanged.connect(self._emit_clipchanged)
+        _ =self.clipmode.currentTextChanged.connect(self._on_clipmode_change)
+        _ = self.lo_spin.valueChanged.connect(self._emit_clipchanged)
+        _ = self.hi_spin.valueChanged.connect(self._emit_clipchanged)
 
     def colorMap(self):
         return self.cmaps.currentText()
 
-    def compute_levels(self, data):
+    def compute_levels(self, data: np.ndarray):
         lo = self.lo_spin.value()
         hi = self.hi_spin.value()
         if self.clipmode.currentText() == "PercClip":
@@ -91,9 +93,9 @@ class uiColorBarWidget(QWidget):
     def _emit_clipchanged(self, *_):
         self.clipChanged.emit()
 
-    def _on_clipmode_change(self, mode):
-        self.lo_spin.blockSignals(True)
-        self.hi_spin.blockSignals(True)
+    def _on_clipmode_change(self, mode: str):
+        _ = self.lo_spin.blockSignals(True)
+        _ = self.hi_spin.blockSignals(True)
         if mode == "PercClip":
             for sb in (self.lo_spin, self.hi_spin):
                 sb.setRange(0.0, 100.0)
@@ -112,82 +114,87 @@ class uiColorBarWidget(QWidget):
                 sb.setSingleStep(0.1)
             self.lo_spin.setValue(2.0)
             self.hi_spin.setValue(2.0)
-        self.lo_spin.blockSignals(False)
-        self.hi_spin.blockSignals(False)
+        _ = self.lo_spin.blockSignals(False)
+        _ = self.hi_spin.blockSignals(False)
         self.clipChanged.emit()
 
 class uiSeisView(QWidget):
 
     def __init__(self):
         super().__init__()
-        self._layout = QVBoxLayout()
-        self.controls_layout = QGridLayout()
-        self.surveysel = SurveySel(above=False)
-        self.baseseis = Seismic3DSel("Background", above=False)
-        self.overseis = Seismic3DSel("Overlay", above=False)
+        self._layout: QVBoxLayout = QVBoxLayout()
+        self.controls_layout: QGridLayout = QGridLayout()
+        self.surveysel: SurveySel = SurveySel(above=False)
+        self.baseseis: Seismic3DSel = Seismic3DSel("Background", above=False)
+        self.overseis: Seismic3DSel = Seismic3DSel("Overlay", above=False)
         self.baseseis.setSurvey(self.surveysel.currentText())
         self.overseis.setSurvey(self.surveysel.currentText())
-        self.baseseis_cbar = uiColorBarWidget(cmapdefault="CET-L2")
-        self.overseis_cbar = uiColorBarWidget(cmapdefault="Fault-Red")
+        self.baseseis_cbar: uiColorBarWidget = uiColorBarWidget(cmapdefault="CET-L2")
+        self.overseis_cbar: uiColorBarWidget = uiColorBarWidget(cmapdefault="Fault-Red")
         labelw = max(self.baseseis.label.sizeHint().width(),
                      self.overseis.label.sizeHint().width())
         self.baseseis.setLabelWidth(labelw)
         self.overseis.setLabelWidth(labelw)
-        self.slicetype = uiLabelledComboBox(label="", above=False)
+        self.slicetype: uiLabelledComboBox = uiLabelledComboBox(label="", above=False)
+        self.slicetype.setLabelWidth(self.surveysel.label.sizeHint().width())
         self.slicetype.addItems(["Inline", "Crossline", "Z"])
-        self.slicesel = uiSpinBoxRowWidget(prefix=[""], label="Slice", above=False, withsym=False)
+        self.slicesel: uiSpinBoxRowWidget = uiSpinBoxRowWidget(prefix=[""], label="Slice", above=False, withsym=False)
         self.slicesel.set_range(-1, 1, 8, 1)
+        self.slicebox: QWidget = QWidget()
+        slicebox_layout: QHBoxLayout = QHBoxLayout(self.slicebox)
+        slicebox_layout.setContentsMargins(0, 0, 0, 0)
+        slicebox_layout.addWidget(self.slicetype)
+        slicebox_layout.addWidget(self.slicesel)
         self.controls_layout.addWidget(self.surveysel, 0, 0)
         self.controls_layout.addWidget(self.baseseis, 0, 1)
         self.controls_layout.addWidget(self.baseseis_cbar, 0, 2)
+        self.controls_layout.addWidget(self.slicebox, 1, 0)
         self.controls_layout.addWidget(self.overseis, 1, 1)
         self.controls_layout.addWidget(self.overseis_cbar, 1, 2)
-        self.controls_layout.addWidget(self.slicetype, 1, 3)
-        self.controls_layout.addWidget(self.slicesel, 1, 4)
 
-        self.seismic_layout = pg.GraphicsLayoutWidget()
-        self.seis_view = self.seismic_layout.addPlot()
+        self.seismic_layout: pg.GraphicsLayoutWidget = pg.GraphicsLayoutWidget()
+        self.seis_view: pg.PlotWidget = self.seismic_layout.addPlot()
         self.seis_view.hideAxis('bottom')
         self.seis_view.showAxis('top')
         self.seis_view.getViewBox().scene().views()[0].setRenderHint(
             QPainter.RenderHint.SmoothPixmapTransform, True
         )
-        self.baseseis_item = pg.ImageItem()
-        self.overseis_item = pg.ImageItem()
+        self.baseseis_item: pg.ImageItem = pg.ImageItem()
+        self.overseis_item: pg.ImageItem = pg.ImageItem()
         self.seis_view.addItem(self.baseseis_item)
         self.seis_view.addItem(self.overseis_item)
-        self.baseseis_cmap = pg.ColorBarItem(colorMap='CET-L2')
+        self.baseseis_cmap: pg.ColorBarItem = pg.ColorBarItem(colorMap='CET-L2', interactive=False)
         self.baseseis_cmap.setImageItem(self.baseseis_item)
         self.seismic_layout.addItem(self.baseseis_cmap)
-        self.overseis_cmap = pg.ColorBarItem(colorMap=CMAPS['Fault-Red'])
+        self.overseis_cmap: pg.ColorBarItem = pg.ColorBarItem(colorMap=CMAPS['Fault-Red'], interactive= False)
         self.overseis_cmap.setImageItem(self.overseis_item)
         self.seismic_layout.addItem(self.overseis_cmap)
 
         self._layout.addLayout(self.controls_layout)
         self._layout.addWidget(self.seismic_layout)
         self.setLayout(self._layout)
-        self.baseseis_cbar.colorMapChanged.connect(self._on_baseseis_cbar_change)
-        self.overseis_cbar.colorMapChanged.connect(self._on_overseis_cbar_change)
-        self.baseseis_cbar.clipChanged.connect(self.update_view)
-        self.overseis_cbar.clipChanged.connect(self.update_view)
+        _= self.baseseis_cbar.colorMapChanged.connect(self._on_baseseis_cbar_change)
+        _= self.overseis_cbar.colorMapChanged.connect(self._on_overseis_cbar_change)
+        _= self.baseseis_cbar.clipChanged.connect(self.update_view)
+        _= self.overseis_cbar.clipChanged.connect(self.update_view)
         self._on_survey_change()
-        self.surveysel.currentTextChanged.connect(self._on_survey_change)
-        self.baseseis.currentTextChanged.connect(self._on_data_change)
-        self.overseis.currentTextChanged.connect(self._on_data_change)
-        self.slicetype.currentTextChanged.connect(self._on_slicetype_change)
-        self.slicetype.currentTextChanged.connect(self.update_view)
-        self.slicesel.valuesChanged.connect(self.update_view)
+        _= self.surveysel.currentTextChanged.connect(self._on_survey_change)
+        _= self.baseseis.currentTextChanged.connect(self._on_data_change)
+        _= self.overseis.currentTextChanged.connect(self._on_data_change)
+        _= self.slicetype.currentTextChanged.connect(self._on_slicetype_change)
+        _= self.slicetype.currentTextChanged.connect(self.update_view)
+        _= self.slicesel.valuesChanged.connect(self.update_view)
 
     def _on_survey_change(self):
         surveynm = self.surveysel.currentText()
-        self._survey = Survey(surveynm)
-        self.baseseis.setSurvey(surveynm)
-        self.overseis.setSurvey(surveynm)
+        self._survey: Survey = Survey(surveynm)
+        _= self.baseseis.setSurvey(surveynm)
+        _= self.overseis.setSurvey(surveynm)
         self._on_data_change()
 
     def _on_data_change(self):
-        self._baseseismic = Seismic3D(self._survey, self.baseseis.currentText())
-        self._overseismic = Seismic3D(self._survey, self.overseis.currentText())
+        self._baseseismic: Seismic3D = Seismic3D(self._survey, self.baseseis.currentText())
+        self._overseismic: Seismic3D = Seismic3D(self._survey, self.overseis.currentText())
         self._on_slicetype_change()
 
     def _on_slicetype_change(self):

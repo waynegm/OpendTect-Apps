@@ -3,7 +3,7 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -25,20 +25,20 @@ class uiLabelledLineEdit(QWidget):
     def __init__(self,
             label: str="LineEdit",
             above: bool=True,
-            parent=None):
+            parent: QWidget|None=None):
         super().__init__(parent)
         if above:
             layout = QVBoxLayout(self)
         else:
             layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.input = QLineEdit()
-        self.label = QLabel(label)
+        self.input: QLineEdit = QLineEdit()
+        self.label: QLabel = QLabel(label)
         self.label.setBuddy(self.input)
         layout.addWidget(self.label)
         layout.addWidget(self.input, 1)
 
-        self.textChanged = self.input.textChanged
+        self.textChanged: SignalInstance = self.input.textChanged
 
     def text(self) -> str:
         return self.input.text()
@@ -50,7 +50,7 @@ class uiLabelledLineEdit(QWidget):
         self.input.clear()
 
     def blockSignals(self, block: bool) -> bool:
-        self.input.blockSignals(block)
+        _ = self.input.blockSignals(block)
         return super().blockSignals(block)
 
 
@@ -60,29 +60,29 @@ class uiLabelledComboBox(QWidget):
     def __init__(self,
             label: str="ComboBox",
             above: bool=True,
-            parent=None):
+            parent: QWidget|None=None):
         super().__init__(parent)
         if above:
             layout = QVBoxLayout(self)
         else:
             layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.input = QComboBox()
+        self.input: QComboBox = QComboBox()
         self.input.setMaxVisibleItems(10)
         self.input.setStyleSheet("QComboBox { combobox-popup: 0; }")
         self.input.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.label = QLabel(label)
+        self.label: QLabel = QLabel(label)
         self.label.setBuddy(self.input)
         layout.addWidget(self.label)
         layout.addWidget(self.input, 1)
 
-        self.currentIndexChanged = self.input.currentIndexChanged
-        self.currentTextChanged = self.input.currentTextChanged
+        self.currentIndexChanged: SignalInstance = self.input.currentIndexChanged
+        self.currentTextChanged: SignalInstance = self.input.currentTextChanged
 
-    def addItem(self, text, userData=None):
+    def addItem(self, text: str, userData: str|None=None):
         self.input.addItem(text, userData)
 
-    def addItems(self, texts):
+    def addItems(self, texts: list[str]):
         self.input.addItems(texts)
 
     def clear(self):
@@ -104,7 +104,7 @@ class uiLabelledComboBox(QWidget):
         self.label.setFixedWidth(width)
 
     def blockSignals(self, block: bool) -> bool:
-        self.input.blockSignals(block)
+        _ = self.input.blockSignals(block)
         return super().blockSignals(block)
 
 class uiFileSel(QWidget):
@@ -117,25 +117,22 @@ class uiFileSel(QWidget):
             filter:str="All files (*)",
             caption:str="",
             mode:QFileDialog.FileMode=QFileDialog.FileMode.AnyFile,
-            parent=None):
+            parent: QWidget|None=None):
         super().__init__(parent)
-        self.mode = mode
-        self.start = start
-        self.filter = filter
-        if not caption:
-            if self.mode==QFileDialog.FileMode.Directory:
-                self.defcaption = "Select a Folder..."
-            else:
-                self.defcaption = "Select a File..."
+        self.mode: QFileDialog.FileMode = mode
+        self.start: str = start
+        self.filter: str = filter
+        if caption:
+            self.defcaption: str = caption
         else:
-            self.defcaption = caption
-        self.caption = self.defcaption
+            self.defcaption = "Select a Folder..." if self.mode==QFileDialog.FileMode.Directory else "Select a File..."
+        self.caption: str = self.defcaption
 
-        self.input = QLineEdit()
+        self.input: QLineEdit = QLineEdit()
         self.input.setPlaceholderText(self.caption)
-        self.button = QPushButton("Select")
-        self.button.clicked.connect(self.show_dialog)
-        self.label = QLabel(label)
+        self.button: QPushButton = QPushButton("Select")
+        _ = self.button.clicked.connect(self.show_dialog)
+        self.label: QLabel = QLabel(label)
         self.label.setBuddy(self.input)
         if above:
             labelled_layout = QVBoxLayout(self)
@@ -152,7 +149,7 @@ class uiFileSel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.input, 1)
         layout.addWidget(self.button)
-        self.textChanged = self.input.textChanged
+        self.textChanged: SignalInstance = self.input.textChanged
 
 
     def show_dialog(self):
@@ -178,11 +175,11 @@ class uiFileSel(QWidget):
                 filter = self.filter
             )
         else:
-            QMessageBox.critical(
-                self,
-                "Error: ⚠️ Unsupported FileMode",
-                "This widget can only be used to select a single folder or file"
-            )
+            _ = QMessageBox.critical(
+                    self,
+                    "Error: ⚠️ Unsupported FileMode",
+                    "This widget can only be used to select a single folder or file"
+                )
             return
         if thepath:
             self.input.setText(thepath)
@@ -196,7 +193,7 @@ class uiFileSel(QWidget):
 
 class uiPrefixSpinBox(QSpinBox):
     """Custom spin box that enforces a read-only text prefix."""
-    def __init__(self, prefix_text, parent=None):
+    def __init__(self, prefix_text: str, parent: QWidget|None = None):
         super().__init__(parent)
         if prefix_text:
             self.setPrefix(f"{prefix_text}: ")
@@ -204,19 +201,19 @@ class uiPrefixSpinBox(QSpinBox):
 class uiSpinBoxRowWidget(QWidget):
     """A row of spinboxes with labels inside the input box."""
 
-    valuesChanged = Signal(tuple)
+    valuesChanged: Signal = Signal(tuple)
 
     def __init__(self,
-        prefix=("inl","crl","z"),
-            label: str="SpinBoxes",
+            prefix: tuple[str, ...] = ("inl", "crl", "z"),
+            label: str = "SpinBoxes",
             above: bool=True,
             withsym: bool=True,
-            parent=None):
+            parent: QWidget|None = None):
         super().__init__(parent)
-        self._is_syncing = False
-        self.withsym = withsym
+        self._is_syncing: bool = False
+        self.withsym: bool = withsym
 
-        self.label = QLabel(label)
+        self.label: QLabel = QLabel(label)
         if above:
             labelled_layout = QVBoxLayout(self)
             layout = QHBoxLayout()
@@ -229,23 +226,23 @@ class uiSpinBoxRowWidget(QWidget):
             labelled_layout.addLayout(layout)
 
         layout.setSpacing(15)
-        self.spinners = []
+        self.spinners: list[uiPrefixSpinBox] = []
         for idx, nm in enumerate(prefix):
             spinbox = uiPrefixSpinBox(nm)
             self.spinners.append(spinbox)
             layout.addWidget(spinbox)
-            spinbox.valueChanged.connect(lambda val, theidx=idx: self.value_changedcb(theidx,val))
+            _ = spinbox.valueChanged.connect(lambda val, theidx=idx: self.value_changedcb(theidx,val))
         self.label.setBuddy(self.spinners[0])
 
         if self.withsym:
-            self.symmetric = QCheckBox("Symmetric")
-            self.symmetric.toggled.connect(self.symmetry_cb)
+            self.symmetric: QCheckBox = QCheckBox("Symmetric")
+            _ = self.symmetric.toggled.connect(self.symmetry_cb)
             layout.addWidget(self.symmetric)
 
     def numbox(self):
         return len(self.spinners)
 
-    def set_range(self, index, min_val, max_val, step_val):
+    def set_range(self, index: int, min_val: int, max_val: int, step_val: int):
         """Helper to modify ranges and step increments of spin boxes."""
         if index<0:
             for sb in self.spinners:
@@ -256,20 +253,20 @@ class uiSpinBoxRowWidget(QWidget):
             sb.setRange(min_val, max_val)
             sb.setSingleStep(step_val)
 
-    def set_values(self, values):
+    def set_values(self, values: tuple[int, ...]):
         for sb, val in zip(self.spinners, values) :
-            sb.blockSignals(True)
+            _ = sb.blockSignals(True)
             if self.withsym and self.symmetric.isChecked():
                 sb.setValue(values[0])
             else:
                 sb.setValue(val)
-            sb.blockSignals(False)
+            _ =sb.blockSignals(False)
         self.valuesChanged.emit(self.get_values())
 
     def get_values(self):
         return tuple([sb.value() for sb in self.spinners])
 
-    def value_changedcb(self, idx, val):
+    def value_changedcb(self, idx: int, val: int):
         if self._is_syncing:
             return
         if self.withsym and self.symmetric.isChecked():
@@ -280,7 +277,7 @@ class uiSpinBoxRowWidget(QWidget):
             self._is_syncing = False
         self.valuesChanged.emit(self.get_values())
 
-    def symmetry_cb(self, checked):
+    def symmetry_cb(self, checked: bool):
         if checked:
             val = self.spinners[0].value()
             self.set_values(tuple([val for _ in self.spinners]))
