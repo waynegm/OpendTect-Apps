@@ -53,12 +53,19 @@ class MainWindow(QMainWindow):
         self.make_params()
 
         layout = QVBoxLayout()
-        layout.addWidget(self.filesel)
-        layout.addWidget(self.surveysel)
-        layout.addWidget(self.inputgrp)
-        layout.addWidget(self.outputgrp)
-        layout.addWidget(self.rangegrp)
-        layout.addWidget(self.paramgrp)
+        columns = QHBoxLayout()
+        left_column = QVBoxLayout()
+        left_column.addWidget(self.filesel)
+        left_column.addWidget(self.paramgrp)
+        left_column.addStretch()
+        right_column = QVBoxLayout()
+        right_column.addWidget(self.surveysel)
+        right_column.addWidget(self.inputgrp)
+        right_column.addWidget(self.outputgrp)
+        right_column.addWidget(self.rangegrp)
+        columns.addLayout(left_column)
+        columns.addLayout(right_column)
+        layout.addLayout(columns)
 
 
         buttongrp = QHBoxLayout()
@@ -205,6 +212,7 @@ class MainWindow(QMainWindow):
         self.param_layout.addWidget(self.overlap)
         self.extra_params = uiDynamicParamsWidget()
         self.param_layout.addWidget(self.extra_params)
+        self.param_layout.addStretch()
 
     def update_params(self, modelinfo):
         self.mergemode.initui()
