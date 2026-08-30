@@ -14,6 +14,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+import torch
+
 from utils.zipmodelhelpers import ZipModelInfoReader, is_seisimg2img
 
 from shared.uijobqueue import uiJobQueue
@@ -139,13 +142,13 @@ class MainWindow(QMainWindow):
         self.worker.finished.connect(lambda: self.filesel.button.setEnabled(True))
         self.worker.start()
 
-    def on_error(self, errormsg):
+    def on_error(self, errormsg:str):
         self.extra_params.clear()
-        QMessageBox.critical(self, "Error", errormsg)
+        _ = QMessageBox.critical(self, "Error", errormsg)
 
     def on_modelinfo_loaded(self, modelinfo):
         if not is_seisimg2img(modelinfo):
-            QMessageBox.critical(self, "Error", f"Unsupported learning type: {modelinfo.learn_type}")
+            _ = QMessageBox.critical(self, "Error", f"Unsupported learning type: {modelinfo.learn_type}")
             return
 
         self.modelinfo = modelinfo
@@ -168,11 +171,11 @@ class MainWindow(QMainWindow):
     def fillpars(self):
         inputs = self.inputgrp.get_inputs()
         if not inputs:
-            QMessageBox.warning(self, "Missing Inputs", "All inputs must be assigned before adding a run.")
+            _ = QMessageBox.warning(self, "Missing Inputs", "All inputs must be assigned before adding a run.")
             return
         outputs = self.outputgrp.get_outputs()
         if not outputs:
-            QMessageBox.warning(self, "Missing Outputs", "All outputs must be assigned before adding a run.")
+            _ = QMessageBox.warning(self, "Missing Outputs", "All outputs must be assigned before adding a run.")
             return
         inlrg, crlrg, zrg = self.get_final_range()
         self.pars = ZipModelTaskPars(
@@ -217,7 +220,7 @@ class MainWindow(QMainWindow):
     def update_params(self, modelinfo):
         self.mergemode.initui()
         input_shape = modelinfo["input_shape"]
-        chunksz = []
+        chunksz: list[int] = []
         for sz in input_shape[2:]:
             if sz==0:
                 chunksz.append(64)

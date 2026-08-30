@@ -3,7 +3,6 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
-import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +13,7 @@ from odbind.survey import Survey
 from PySide6.QtCore import Slot
 
 from shared.uijobqueue import JobPars, JobTask
+from utils.zipmodelhelpers import import_zipmodel
 
 
 @dataclass(slots=True)
@@ -39,15 +39,14 @@ class ZipModelTask(JobTask):
 
     @Slot()
     def run(self):
+        thezipmodel = None
+        result = ""
         try:
             if not isinstance(self.pars, ZipModelTaskPars ):
                 return
-            sys.path.insert(0,self.pars.model_path)
-            from zipmodel import (  # pyright: ignore[reportMissingImports]
-                ZipModel,  # pyright: ignore[reportUnknownVariableType]
-            )
+            ZipModel = import_zipmodel(self.pars.model_path)
             params = self.pars.parameters if self.pars.parameters else None
-            zipmodel = ZipModel(params)  # pyright: ignore[reportUnknownVariableType]
+            thezipmodel = ZipModel(params)  # pyright: ignore[reportUnknownVariableType]
             survey = Survey(self.pars.survey_name)  # pyright: ignore[reportUnknownVariableType]
             Seismic3D.use_xarray = False
             inputvols = [Seismic3D(survey, volume_name) for volume_name in self.pars.input_volume_names]  # pyright: ignore[reportUnknownVariableType]
@@ -76,27 +75,28 @@ class ZipModelTask(JobTask):
             ) for volume_name, property_name, format in zip(self.pars.output_volume_names, self.pars.property_names, self.pars.formats)]
             batchsz = self.pars.batch_size
             numin = len(self.pars.input_volume_names)
-            for idx in range(0, numchunks, batchsz):
-                numbatch = min(batchsz,numchunks-idx)
-                input = np.empty((numbatch, numin, *self.pars.chunk_size), dtype=np.float32)
-                nanarray = np.empty_like(input, dtype=np.bool)
-                infos = []
-                for bidx in range(numbatch):
-                    for cidx in range(numin):
-                        data, info = next(chunksets[cidx])
-                        infos.append(info)
-                        nanarray[bidx, cidx, :, :, :] = np.isnan(data[0])
-                        input[bidx,cidx,:,:,:] = np.nan_to_num(data[0])
-                if self.do_stop:
-                    break
-                prediction = zipmodel.predict(input)
-                for bidx in range(numbatch):
-                    newinfo = infos[bidx]
-                    for cidx, outputvol in enumerate(outputvols):
-                        newinfo['comp'] = self.pars.property_names[cidx]
-                        prediction[bidx, cidx, nanarray[bidx, cidx]] = np.nan
-                        outputvol.chunk[:] = ([prediction[bidx,cidx]], newinfo)
-                self.signals.progress.emit(self.row, round((idx+numbatch)/numchunks*100), "Running")
+            with thezipmodel as zm:
+                for idx in range(0, numchunks, batchsz):
+                    numbatch = min(batchsz,numchunks-idx)
+                    input = np.empty((numbatch, numin, *self.pars.chunk_size), dtype=np.float32)
+                    nanarray = np.empty_like(input, dtype=np.bool)
+                    infos = []
+                    for bidx in range(numbatch):
+                        for cidx in range(numin):
+                            data, info = next(chunksets[cidx])
+                            infos.append(info)
+                            nanarray[bidx, cidx, :, :, :] = np.isnan(data[0])
+                            input[bidx,cidx,:,:,:] = np.nan_to_num(data[0])
+                    if self.do_stop:
+                        break
+                    prediction = zm.predict(input)
+                    for bidx in range(numbatch):
+                        newinfo = infos[bidx]
+                        for cidx, outputvol in enumerate(outputvols):
+                            newinfo['comp'] = self.pars.property_names[cidx]
+                            prediction[bidx, cidx, nanarray[bidx, cidx]] = np.nan
+                            outputvol.chunk[:] = ([prediction[bidx,cidx]], newinfo)
+                    self.signals.progress.emit(self.row, round((idx+numbatch)/numchunks*100), "Running")
             self.signals.progress.emit(self.row, 0, "Saving")
             for idx, outputvol in enumerate(outputvols):
                 outputvol.close()
@@ -105,4 +105,6 @@ class ZipModelTask(JobTask):
         except Exception as e:
             result = f"Error: {e}"
         finally:
+            if thezipmodel is not None:
+                thezipmodel.cleanup()
             self.signals.finished.emit(self.row, result)

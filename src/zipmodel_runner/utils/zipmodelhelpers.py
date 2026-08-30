@@ -5,6 +5,8 @@
 
 import json
 import logging
+import os
+import sys
 import zipfile
 from dataclasses import asdict
 from types import ModuleType
@@ -16,6 +18,24 @@ logger = logging.getLogger(__name__)
 
 def is_seisimg2img(modelinfo):
     return modelinfo["learn_type"] == "Seismic Image Transformation"
+
+def import_zipmodel(zipmodel_path):
+    """Import the ZipModel class from a zipmodel, evicting any model cached from an earlier zip."""
+    for prevpath in [p for p in sys.path if p.endswith(".zip")]:
+        prefix = prevpath + os.sep
+        for modname in list(sys.modules):
+            mod = sys.modules[modname]
+            if mod is None:
+                continue
+            pkgpath = getattr(mod, "__path__", None)
+            origin = pkgpath[0] if pkgpath and isinstance(pkgpath, list) else getattr(mod, "__file__", None)
+            if origin and str(origin).startswith(prefix):
+                del sys.modules[modname]
+        sys.path.remove(prevpath)
+    if zipmodel_path not in sys.path:
+        sys.path.insert(0, zipmodel_path)
+    from zipmodel import ZipModel
+    return ZipModel
 
 def extract_model_info(zipmodel_path):
     """Returns the modelinfo data from a zipmodel file."""
