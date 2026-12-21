@@ -33,6 +33,7 @@ class ZipModelTaskPars(JobPars):
     formats: list[str]
     chunk_multiple: int = 1
     parameters: dict[str, Any] = field(default_factory=dict)
+    velocity: float | None = None
 
 class ZipModelTask(JobTask):
     def __init__(self, row: int, pars: ZipModelTaskPars):

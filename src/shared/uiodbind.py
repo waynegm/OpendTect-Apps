@@ -49,6 +49,8 @@ class Seismic3DSel(uiLabelledComboBox):
         _ = self.blockSignals(False)
 
 class MultiSeismic3DInputSelGrp(QGroupBox):
+    inputsChanged: Signal = Signal()
+
     def __init__(self, surveysel: SurveySel, title:str="Input Volumes", parent: QWidget|None=None):
         super().__init__(title, parent=parent)
         self._surveysel: SurveySel = surveysel
@@ -56,6 +58,9 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
         self._layout.setContentsMargins(5, 5, 5, 5)
         self.setLayout(self._layout)
         self.update_inputs()
+
+    def _on_input_changed(self, _text: str = ""):
+        self.inputsChanged.emit()
 
     def update_inputs(self, names: list[str] | None = None):
         names = names or ['Input']
@@ -68,11 +73,16 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
                         _ = self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
                     except RuntimeError:
                         pass
+                    try:
+                        _ = widget.currentTextChanged.disconnect(self._on_input_changed)
+                    except RuntimeError:
+                        pass
                 widget.deleteLater()
 
         while self._layout.count()<len(names):
             entry = Seismic3DSel()
             _ = self._surveysel.currentTextChanged.connect(entry.setSurvey)
+            _ = entry.currentTextChanged.connect(self._on_input_changed)
             entry.setSurvey(self._surveysel.currentText())
             self._layout.addWidget(entry)
 
@@ -82,6 +92,7 @@ class MultiSeismic3DInputSelGrp(QGroupBox):
             if isinstance(widget, Seismic3DSel):
                 widget.label.setText(name)
                 widget.label.adjustSize()
+        self.inputsChanged.emit()
 
     def get_inputs(self) -> list[str]:
         inputs: list[str] = []

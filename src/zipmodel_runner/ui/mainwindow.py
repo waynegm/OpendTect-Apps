@@ -3,7 +3,8 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QFileDialog,
     QGroupBox,
@@ -30,7 +31,12 @@ from shared.uiodbind import (
     Range3DSelGrp,
     SurveySel,
 )
-from shared.uitools import uiDynamicParamsWidget, uiFileSel, uiSpinBoxRowWidget
+from shared.uitools import (
+    uiDynamicParamsWidget,
+    uiFileSel,
+    uiLabelledLineEdit,
+    uiSpinBoxRowWidget,
+)
 from zipmodel_runner.utils.zipmodeltask import ZipModelTask, ZipModelTaskPars
 
 
@@ -52,6 +58,9 @@ class MainWindow(QMainWindow):
         self.inputgrp = MultiSeismic3DInputSelGrp(self.surveysel)
         self.outputgrp = MultiSeismic3DOutputSelGrp(self.surveysel)
         self.rangegrp = Range3DSelGrp(self.surveysel, title="Process Range")
+        self.velocity = uiLabelledLineEdit(label="Velocity")
+        self.velocity.setVisible(False)
+        self._velocity_factor: float | None = None
 
         self.paramgrp = QGroupBox("Parameters")
         self.param_layout = QVBoxLayout()
@@ -69,6 +78,7 @@ class MainWindow(QMainWindow):
         right_column.addWidget(self.inputgrp)
         right_column.addWidget(self.outputgrp)
         right_column.addWidget(self.rangegrp)
+        right_column.addWidget(self.velocity)
         columns.addLayout(left_column)
         columns.addLayout(right_column)
         layout.addLayout(columns)
@@ -99,6 +109,51 @@ class MainWindow(QMainWindow):
         central_widget = QWidget()
         central_widget.setLayout(layout)
         self.setCentralWidget(central_widget)
+
+        self.surveysel.currentTextChanged.connect(self.update_velocity_field)
+        self.inputgrp.inputsChanged.connect(self.update_velocity_field)
+        self.update_velocity_field()
+
+    def update_velocity_field(self, _text: str = ""):
+        survey_name = self.surveysel.currentText()
+        inputs = self.inputgrp.get_inputs()
+        if not survey_name or not inputs or not all(inputs):
+            self.velocity.setVisible(False)
+            return
+        try:
+            survey = Survey(survey_name)
+            info = survey.info()
+            factor = float(info["velocity_unit_si_factor"])
+            unit = str(info["velocity_unit"])
+            zistime = all(Seismic3D(survey, name).zistime for name in inputs)
+        except Exception:
+            self.velocity.setVisible(False)
+            return
+        if not zistime or factor <= 0:
+            self.velocity.setVisible(False)
+            return
+        old_factor = self._velocity_factor
+        self._velocity_factor = factor
+        if old_factor is not None and old_factor != factor:
+            self.velocity.clear()
+        min_user = 1000.0 / factor
+        max_user = 7000.0 / factor
+        validator = QDoubleValidator(min_user, max_user, 3, self.velocity.input)
+        validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+        self.velocity.input.setValidator(validator)
+        self.velocity.input.setPlaceholderText(f"{min_user:g} - {max_user:g}")
+        self.velocity.label.setText(f"Velocity ({unit})")
+        self.velocity.label.adjustSize()
+        self.velocity.setVisible(True)
+
+    def _get_velocity_user_value(self) -> float | None:
+        text = self.velocity.text().strip()
+        if not text:
+            return None
+        value, ok = QLocale().toDouble(text)
+        if not ok:
+            return None
+        return value
 
     def on_delete_button_clicked(self):
         self.jobqueue.delete_selected()
@@ -212,6 +267,19 @@ class MainWindow(QMainWindow):
         if not translators or not all(translators):
             _ = QMessageBox.warning(self, "Missing Output Format", "All outputs must have a valid format before adding a run.")
             return False
+        velocity_mps: float | None = None
+        if not self.velocity.isHidden():
+            velocity_user = self._get_velocity_user_value()
+            if velocity_user is None or velocity_user <= 0:
+                _ = QMessageBox.warning(self, "Invalid Velocity", "Enter a positive velocity value.")
+                return False
+            if self._velocity_factor is None:
+                _ = QMessageBox.warning(self, "Invalid Velocity", "Velocity is not available for this survey.")
+                return False
+            velocity_mps = velocity_user * self._velocity_factor
+            if velocity_mps < 1000.0 - 1e-6 or velocity_mps > 7000.0 + 1e-6:
+                _ = QMessageBox.warning(self, "Invalid Velocity", "Velocity must be between 1000 and 7000 m/s equivalent.")
+                return False
         inlrg, crlrg, zrg = self.get_final_range()
         ranges = (inlrg, crlrg, zrg)
         work_shape = self.get_work_shape(ranges, inputs[0])
@@ -242,6 +310,7 @@ class MainWindow(QMainWindow):
             formats=translators,
             chunk_multiple=chunk_multiple,
             parameters=self.extra_params.get_values(),
+            velocity=velocity_mps,
         )
         return True
 
