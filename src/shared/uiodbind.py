@@ -118,7 +118,7 @@ class MultiSeismic3DOutputSelGrp(QGroupBox):
             layout_item = self._layout.takeAt(self._layout.count()-1)
             widget = layout_item.widget()
             if widget:
-                if isinstance(widget, Seismic3DSel):
+                if isinstance(widget, ODObjectSel):
                     try:
                         _ = self._surveysel.currentTextChanged.disconnect(widget.setSurvey)
                     except RuntimeError:
@@ -231,6 +231,8 @@ class ODObjectSel(QWidget):
             parent: QWidget|None=None):
         super().__init__(parent)
         self.translatorgrp: str = translatorgrp
+        keys = Survey.translkeys(translatorgrp, False)
+        self.translator: str = keys[0] if keys else ""
         self.above: bool = above
         self.input: QComboBox = QComboBox()
         self.input.setEditable(True)

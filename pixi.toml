@@ -2,13 +2,13 @@
 name = "opendtect_apps"
 channels = ["conda-forge", "nvidia"]
 platforms = [
-    {platform = "linux-64", cuda = "12"},
-    {platform = "win-64"}
+    {subdir = "linux-64", cuda = "12"},
+    {subdir = "win-64"}
 ]
 preview = ["pixi-build"]
 
 [activation.env]
-ODPYTHON = "/home/wayne/Development/dGB/odmain/OpendTect/inst/bin/python"
+ODPYTHON = "/home/wayne/Development/dGB/odmain/OpendTect_main/inst/bin/python"
 PYTHONPATH = "${PIXI_PROJECT_ROOT}/src:$ODPYTHON"
 
 [dependencies]

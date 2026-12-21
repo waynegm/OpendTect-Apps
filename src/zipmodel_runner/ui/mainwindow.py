@@ -17,6 +17,9 @@ from PySide6.QtWidgets import (
 
 import torch
 
+from odbind.seismic3d import Seismic3D
+from odbind.survey import Survey
+
 from utils.zipmodelhelpers import ZipModelInfoReader, is_seisimg2img
 
 from shared.uijobqueue import uiJobQueue
@@ -105,7 +108,8 @@ class MainWindow(QMainWindow):
             self.stop_button.setEnabled(False)
 
     def on_add_button_clicked(self):
-        self.fillpars()
+        if not self.fillpars():
+            return
         job = ZipModelTask(self.jobqueue.rowCount(),self.pars)
         self.jobqueue.add_job(job)
         if self.jobqueue.size()==1:
@@ -168,16 +172,59 @@ class MainWindow(QMainWindow):
             ranges.append(rng)
         return ranges
 
-    def fillpars(self):
+    def get_work_shape(self, ranges, first_input: str) -> tuple[int, int, int]:
+        inlrg, crlrg, zrg = ranges
+        niln = int((inlrg[1] - inlrg[0]) / inlrg[2]) + 1 if inlrg[1] >= inlrg[0] else 0
+        ncrl = int((crlrg[1] - crlrg[0]) / crlrg[2]) + 1 if crlrg[1] >= crlrg[0] else 0
+        survey = Survey(self.surveysel.currentText())
+        seis = Seismic3D(survey, first_input)
+        zstart = seis.z_index(zrg[0])
+        zstop = seis.z_index(zrg[1])
+        nz = zstop - zstart + 1 if zstart >= 0 and zstop >= zstart else 0
+        return (niln, ncrl, nz)
+
+    def get_chunk_size(self, requested: tuple[int, ...],
+                       work_shape: tuple[int, ...],
+                       multiple: int) -> tuple[int, ...]:
+        chunks: list[int] = []
+        for req, size in zip(requested, work_shape):
+            req = max(1, int(req))
+            size = max(1, int(size))
+            if req > size:
+                chunk = ((size + multiple - 1) // multiple) * multiple
+            else:
+                chunk = req
+                if multiple > 1 and chunk >= multiple:
+                    chunk = (chunk // multiple) * multiple
+            chunks.append(chunk)
+        return tuple(chunks)
+
+    def fillpars(self) -> bool:
         inputs = self.inputgrp.get_inputs()
-        if not inputs:
+        if not inputs or not all(inputs):
             _ = QMessageBox.warning(self, "Missing Inputs", "All inputs must be assigned before adding a run.")
-            return
+            return False
         outputs = self.outputgrp.get_outputs()
-        if not outputs:
+        if not outputs or not all(outputs):
             _ = QMessageBox.warning(self, "Missing Outputs", "All outputs must be assigned before adding a run.")
-            return
+            return False
+        translators = self.outputgrp.get_translators()
+        if not translators or not all(translators):
+            _ = QMessageBox.warning(self, "Missing Output Format", "All outputs must have a valid format before adding a run.")
+            return False
         inlrg, crlrg, zrg = self.get_final_range()
+        ranges = (inlrg, crlrg, zrg)
+        work_shape = self.get_work_shape(ranges, inputs[0])
+        if any(size <= 0 for size in work_shape):
+            _ = QMessageBox.warning(self, "Invalid Process Range", "The Process Range does not intersect the input volume.")
+            return False
+        size_hint = self.modelinfo.get("size_hint", [])
+        chunk_multiple = int(size_hint[1]) if len(size_hint) > 1 and size_hint[1] else 1
+        chunk_multiple = max(1, chunk_multiple)
+        requested_chunk_size = self.chunksz.get_values()
+        chunk_size = self.get_chunk_size(requested_chunk_size, work_shape, chunk_multiple)
+        if chunk_size != requested_chunk_size:
+            self.chunksz.set_values(chunk_size)
         self.pars = ZipModelTaskPars(
             name=self.modelinfo["model_name"],
             model_path=self.filesel.path(),
@@ -188,13 +235,15 @@ class MainWindow(QMainWindow):
             crossline_range=crlrg,
             z_range=zrg,
             batch_size=self.batchsz.get_values()[0],
-            chunk_size=self.chunksz.get_values(),
+            chunk_size=chunk_size,
             overlap=self.overlap.get_values(),
             merge_mode=self.mergemode.currentIndex(),
             property_names=self.modelinfo["output_names"],
-            formats=self.outputgrp.get_translators(),
+            formats=translators,
+            chunk_multiple=chunk_multiple,
             parameters=self.extra_params.get_values(),
         )
+        return True
 
     def make_params(self):
         self.param_layout.setContentsMargins(5, 5, 5, 5)
@@ -207,7 +256,7 @@ class MainWindow(QMainWindow):
         toplayout.addWidget(self.mergemode, 1, Qt.AlignmentFlag.AlignTop)
         self.param_layout.addLayout(toplayout)
         self.chunksz = uiSpinBoxRowWidget(label="Chunk Size")
-        self.chunksz.set_range(-1, 16, 512, 16)
+        self.chunksz.set_range(-1, 1, 1024, 16)
         self.param_layout.addWidget(self.chunksz)
         self.overlap = uiSpinBoxRowWidget(label="Overlap %")
         self.overlap.set_range(-1, 0, 60, 1)
@@ -219,13 +268,14 @@ class MainWindow(QMainWindow):
 
     def update_params(self, modelinfo):
         self.mergemode.initui()
-        input_shape = modelinfo["input_shape"]
-        chunksz: list[int] = []
-        for sz in input_shape[2:]:
-            if sz==0:
-                chunksz.append(64)
-            else:
-                chunksz.append(sz)
+        size_hint = modelinfo.get("size_hint", [])
+        if size_hint and size_hint[0]:
+            hint = int(size_hint[0])
+            chunksz = [hint, hint, hint]
+        else:
+            input_shape = modelinfo.get("input_shape", [])
+            chunksz = [int(sz) if sz else 64 for sz in input_shape[2:5]]
+            chunksz += [64] * (3 - len(chunksz))
         self.chunksz.set_values(tuple(chunksz))
         params = modelinfo.get("parameters", {})
         self.extra_params.set_parameters(params)

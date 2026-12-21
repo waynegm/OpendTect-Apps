@@ -31,6 +31,7 @@ class ZipModelTaskPars(JobPars):
     merge_mode: int
     property_names: str
     formats: list[str]
+    chunk_multiple: int = 1
     parameters: dict[str, Any] = field(default_factory=dict)
 
 class ZipModelTask(JobTask):
@@ -75,27 +76,41 @@ class ZipModelTask(JobTask):
             ) for volume_name, property_name, format in zip(self.pars.output_volume_names, self.pars.property_names, self.pars.formats)]
             batchsz = self.pars.batch_size
             numin = len(self.pars.input_volume_names)
+            multiple = max(1, int(self.pars.chunk_multiple))
+            chunk_shape = tuple(int(sz) for sz in self.pars.chunk_size)
+            padded_shape = tuple(((sz + multiple - 1) // multiple) * multiple for sz in chunk_shape)
             with thezipmodel as zm:
                 for idx in range(0, numchunks, batchsz):
                     numbatch = min(batchsz,numchunks-idx)
-                    input = np.empty((numbatch, numin, *self.pars.chunk_size), dtype=np.float32)
-                    nanarray = np.empty_like(input, dtype=np.bool)
+                    model_input = np.empty((numbatch, numin, *padded_shape), dtype=np.float32)
+                    nanarray = np.empty((numbatch, numin, *chunk_shape), dtype=np.bool)
                     infos = []
+                    chunk_shapes = []
                     for bidx in range(numbatch):
+                        infos.append([])
+                        chunk_shapes.append([])
                         for cidx in range(numin):
                             data, info = next(chunksets[cidx])
-                            infos.append(info)
-                            nanarray[bidx, cidx, :, :, :] = np.isnan(data[0])
-                            input[bidx,cidx,:,:,:] = np.nan_to_num(data[0])
+                            infos[bidx].append(info)
+                            chunk_data = np.nan_to_num(data[0])
+                            shape = chunk_data.shape
+                            chunk_shapes[bidx].append(shape)
+                            nanarray[bidx, cidx, :shape[0], :shape[1], :shape[2]] = np.isnan(data[0])
+                            pad_width = tuple((0, max(0, p - a)) for p, a in zip(padded_shape, shape))
+                            if any(pad[1] > 0 for pad in pad_width):
+                                chunk_data = np.pad(chunk_data, pad_width, mode='edge')
+                            model_input[bidx,cidx,:,:,:] = chunk_data
                     if self.do_stop:
                         break
-                    prediction = zm.predict(input)
+                    prediction = zm.predict(model_input)
                     for bidx in range(numbatch):
-                        newinfo = infos[bidx]
+                        newinfo = infos[bidx][0]
                         for cidx, outputvol in enumerate(outputvols):
                             newinfo['comp'] = self.pars.property_names[cidx]
-                            prediction[bidx, cidx, nanarray[bidx, cidx]] = np.nan
-                            outputvol.chunk[:] = ([prediction[bidx,cidx]], newinfo)
+                            shape = chunk_shapes[bidx][cidx]
+                            pred = prediction[bidx, cidx, :shape[0], :shape[1], :shape[2]]
+                            pred[nanarray[bidx, cidx, :shape[0], :shape[1], :shape[2]]] = np.nan
+                            outputvol.chunk[:] = ([pred], newinfo)
                     self.signals.progress.emit(self.row, round((idx+numbatch)/numchunks*100), "Running")
             self.signals.progress.emit(self.row, 0, "Saving")
             for idx, outputvol in enumerate(outputvols):
