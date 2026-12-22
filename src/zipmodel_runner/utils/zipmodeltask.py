@@ -3,6 +3,7 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +15,66 @@ from PySide6.QtCore import Slot
 
 from shared.uijobqueue import JobPars, JobTask
 from utils.zipmodelhelpers import import_zipmodel
+
+
+def _is_default_spacings(value: Any) -> bool:
+    """Return True when sample_spacings is unset or the modelinfo default."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return True
+        parts = [
+            part.strip()
+            for part in text.replace(';', ',').replace(' ', ',').split(',')
+            if part.strip()
+        ]
+    elif isinstance(value, (list, tuple)):
+        parts = list(value)
+    else:
+        return False
+    try:
+        values = [float(part) for part in parts]
+    except (TypeError, ValueError):
+        return False
+    return len(values) == 3 and all(abs(val - 1.0) < 1e-12 for val in values)
+
+
+def _distance_unit_to_m(unit: Any) -> float:
+    return 0.3048 if str(unit).strip().lower() in ('ft', 'feet', 'foot') else 1.0
+
+
+def get_sample_spacings(survey: Survey, inputvol: Seismic3D,
+                        velocity_mps: float | None) -> tuple[float, float, float]:
+    """Return the (inline, crossline, z) sample spacings in metres."""
+    info = survey.info()
+    xy_to_m = _distance_unit_to_m(info.get('xyunit', 'm'))
+    d_inl, d_crl = inputvol.bin_steps()
+    d_inl *= xy_to_m
+    d_crl *= xy_to_m
+
+    z_step = float(inputvol.ranges.zrg[2])
+    if inputvol.zistime:
+        if velocity_mps is None or velocity_mps <= 0:
+            raise ValueError("A positive velocity is required to determine Z sample spacing for time volumes.")
+        z_unit = str(info.get('zunit', 'ms')).strip().lower()
+        if z_unit == 's':
+            z_step_ms = z_step * 1000.0
+        elif z_unit == 'us':
+            z_step_ms = z_step / 1000.0
+        else:
+            z_step_ms = z_step
+        # Two-way travel time to depth: dz = v * dt / 2
+        d_z = velocity_mps * z_step_ms / 2000.0
+    else:
+        z_to_m = _distance_unit_to_m(info.get('zunit', 'm'))
+        d_z = z_step * z_to_m
+
+    spacings = (float(d_inl), float(d_crl), float(d_z))
+    if any(not math.isfinite(val) or val <= 0.0 for val in spacings):
+        raise ValueError(f"Invalid sample spacings determined from input volume: {spacings}")
+    return spacings
 
 
 @dataclass(slots=True)
@@ -47,18 +108,35 @@ class ZipModelTask(JobTask):
             if not isinstance(self.pars, ZipModelTaskPars ):
                 return
             ZipModel = import_zipmodel(self.pars.model_path)
-            params = self.pars.parameters if self.pars.parameters else None
-            thezipmodel = ZipModel(params)  # pyright: ignore[reportUnknownVariableType]
             survey = Survey(self.pars.survey_name)  # pyright: ignore[reportUnknownVariableType]
             Seismic3D.use_xarray = False
             inputvols = [Seismic3D(survey, volume_name) for volume_name in self.pars.input_volume_names]  # pyright: ignore[reportUnknownVariableType]
             zistime = inputvols[0].zistime  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+
+            params: dict[str, Any] = dict(self.pars.parameters) if self.pars.parameters else {}
+            if params.get('aspect_align', False) and _is_default_spacings(params.get('sample_spacings')):
+                params['sample_spacings'] = get_sample_spacings(survey, inputvols[0], self.pars.velocity)
+            thezipmodel = ZipModel(params)  # pyright: ignore[reportUnknownVariableType]
+
+            target_chunk_shape = tuple(int(sz) for sz in self.pars.chunk_size)
+            multiple = max(1, int(self.pars.chunk_multiple))
+            get_input_chunksz = getattr(thezipmodel, 'get_input_chunksz', None)
+            if callable(get_input_chunksz):
+                chunk_shape = tuple(int(sz) for sz in get_input_chunksz(target_chunk_shape))
+                if len(chunk_shape) != 3 or any(sz <= 0 for sz in chunk_shape):
+                    raise ValueError(f"Model returned an invalid input chunk shape: {chunk_shape}")
+                padded_shape = chunk_shape
+            else:
+                # Older ZipModels expect target-sized chunks, padded to the alignment multiple by the runner.
+                chunk_shape = target_chunk_shape
+                padded_shape = tuple(((sz + multiple - 1) // multiple) * multiple for sz in chunk_shape)
+
             chunksets = []
             for inputvol in inputvols:
                 chunk = inputvol.chunk
                 chunk.set_chunkpars(
                     volume=(self.pars.inline_range, self.pars.crossline_range, self.pars.z_range),
-                    chunkshape=self.pars.chunk_size,
+                    chunkshape=chunk_shape,
                     overlap=self.pars.overlap,
                     mergemode=MergeMode(self.pars.merge_mode)
                 )
@@ -77,9 +155,6 @@ class ZipModelTask(JobTask):
             ) for volume_name, property_name, format in zip(self.pars.output_volume_names, self.pars.property_names, self.pars.formats)]
             batchsz = self.pars.batch_size
             numin = len(self.pars.input_volume_names)
-            multiple = max(1, int(self.pars.chunk_multiple))
-            chunk_shape = tuple(int(sz) for sz in self.pars.chunk_size)
-            padded_shape = tuple(((sz + multiple - 1) // multiple) * multiple for sz in chunk_shape)
             with thezipmodel as zm:
                 for idx in range(0, numchunks, batchsz):
                     numbatch = min(batchsz,numchunks-idx)

@@ -37,7 +37,7 @@ from shared.uitools import (
     uiLabelledLineEdit,
     uiSpinBoxRowWidget,
 )
-from zipmodel_runner.utils.zipmodeltask import ZipModelTask, ZipModelTaskPars
+from zipmodel_runner.utils.zipmodeltask import ZipModelTask, ZipModelTaskPars, get_sample_spacings
 
 
 class MainWindow(QMainWindow):
@@ -112,7 +112,37 @@ class MainWindow(QMainWindow):
 
         self.surveysel.currentTextChanged.connect(self.update_velocity_field)
         self.inputgrp.inputsChanged.connect(self.update_velocity_field)
+        self.surveysel.currentTextChanged.connect(self.update_sample_spacings)
+        self.inputgrp.inputsChanged.connect(self.update_sample_spacings)
+        self.velocity.textChanged.connect(self.update_sample_spacings)
         self.update_velocity_field()
+
+    def _get_velocity_mps(self) -> float | None:
+        if self.velocity.isHidden():
+            return None
+        velocity_user = self._get_velocity_user_value()
+        if velocity_user is None or velocity_user <= 0 or self._velocity_factor is None:
+            return None
+        return velocity_user * self._velocity_factor
+
+    def update_sample_spacings(self, _text: str = ""):
+        if not hasattr(self, 'modelinfo'):
+            return
+        params = self.modelinfo.get("parameters", {})
+        if not isinstance(params, dict) or "sample_spacings" not in params:
+            return
+        survey_name = self.surveysel.currentText()
+        inputs = self.inputgrp.get_inputs()
+        if not survey_name or not inputs or not all(inputs):
+            return
+        try:
+            survey = Survey(survey_name)
+            vol = Seismic3D(survey, inputs[0])
+            spacings = get_sample_spacings(survey, vol, self._get_velocity_mps())
+        except Exception:
+            return
+        text = ','.join(f"{val:.6g}" for val in spacings)
+        self.extra_params.set_values({"sample_spacings": text})
 
     def update_velocity_field(self, _text: str = ""):
         survey_name = self.surveysel.currentText()
@@ -324,7 +354,7 @@ class MainWindow(QMainWindow):
         self.mergemode = ChunkMergeMode()
         toplayout.addWidget(self.mergemode, 1, Qt.AlignmentFlag.AlignTop)
         self.param_layout.addLayout(toplayout)
-        self.chunksz = uiSpinBoxRowWidget(label="Chunk Size")
+        self.chunksz = uiSpinBoxRowWidget(label="Model Chunk Size")
         self.chunksz.set_range(-1, 1, 1024, 16)
         self.param_layout.addWidget(self.chunksz)
         self.overlap = uiSpinBoxRowWidget(label="Overlap %")
@@ -348,3 +378,4 @@ class MainWindow(QMainWindow):
         self.chunksz.set_values(tuple(chunksz))
         params = modelinfo.get("parameters", {})
         self.extra_params.set_parameters(params)
+        self.update_sample_spacings()
