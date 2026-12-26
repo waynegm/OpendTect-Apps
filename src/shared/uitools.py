@@ -446,16 +446,19 @@ class uiDynamicParamsWidget(QWidget):
                     widget.setCurrentText(str(default_val))
 
             elif ptype == "number":
-                widget = uiSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=False, above=True)
                 values = param_info.get("values")
+                withsym = isinstance(default_val, (list, tuple)) and len(default_val) >= 3
+                widget = uiSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=withsym, above=True)
                 if values and len(values) >= 3:
                     widget.set_range(-1, int(values[0]), int(values[1]), int(values[2]))
                 if default_val is not None:
-                    widget.set_values((int(default_val),))
+                    default_vals = default_val if isinstance(default_val, (list, tuple)) else (default_val,)
+                    widget.set_values(tuple(int(v) for v in default_vals))
 
             elif ptype == "float":
-                widget = uiDoubleSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=False, above=True)
                 values = param_info.get("values")
+                withsym = isinstance(default_val, (list, tuple)) and len(default_val) >= 3
+                widget = uiDoubleSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=withsym, above=True)
                 decimals = param_info.get("decimals")
                 if decimals is not None:
                     try:
@@ -465,13 +468,17 @@ class uiDynamicParamsWidget(QWidget):
                 if decimals is None:
                     hints: list[Any] = list(values) if isinstance(values, (list, tuple)) else []
                     if default_val is not None:
-                        hints.append(default_val)
+                        if isinstance(default_val, (list, tuple)):
+                            hints.extend(default_val)
+                        else:
+                            hints.append(default_val)
                     decimals = max((_decimal_places(v) for v in hints), default=2)
                 widget.set_decimals(-1, decimals)
                 if values and len(values) >= 3:
                     widget.set_range(-1, float(values[0]), float(values[1]), float(values[2]))
                 if default_val is not None:
-                    widget.set_values((float(default_val),))
+                    default_vals = default_val if isinstance(default_val, (list, tuple)) else (default_val,)
+                    widget.set_values(tuple(float(v) for v in default_vals))
 
             elif ptype == "text":
                 widget = uiLabelledLineEdit(label=label, above=True)
@@ -497,10 +504,20 @@ class uiDynamicParamsWidget(QWidget):
                 values[name] = widget.currentText()
             elif ptype == "number":
                 vals = widget.get_values()
-                values[name] = vals[0] if vals else 0
+                if not vals:
+                    values[name] = 0
+                elif len(vals) == 1:
+                    values[name] = vals[0]
+                else:
+                    values[name] = tuple(vals)
             elif ptype == "float":
                 vals = widget.get_values()
-                values[name] = vals[0] if vals else 0.0
+                if not vals:
+                    values[name] = 0.0
+                elif len(vals) == 1:
+                    values[name] = vals[0]
+                else:
+                    values[name] = tuple(vals)
             elif ptype == "text":
                 values[name] = widget.text()
             elif ptype == "boolean":
@@ -515,9 +532,15 @@ class uiDynamicParamsWidget(QWidget):
                 if ptype == "option":
                     widget.setCurrentText(str(val))
                 elif ptype == "number":
-                    widget.set_values((int(val),))
+                    if isinstance(val, (list, tuple)):
+                        widget.set_values(tuple(int(v) for v in val))
+                    else:
+                        widget.set_values((int(val),))
                 elif ptype == "float":
-                    widget.set_values((float(val),))
+                    if isinstance(val, (list, tuple)):
+                        widget.set_values(tuple(float(v) for v in val))
+                    else:
+                        widget.set_values((float(val),))
                 elif ptype == "text":
                     widget.setText(str(val))
                 elif ptype == "boolean":
