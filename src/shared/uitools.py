@@ -3,12 +3,14 @@
 # This file may be used under the terms of the GNU GENERAL PUBLIC LICENSE Version 3 License
 #
 
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -200,6 +202,13 @@ class uiPrefixSpinBox(QSpinBox):
         if prefix_text:
             self.setPrefix(f"{prefix_text}: ")
 
+class uiPrefixDoubleSpinBox(QDoubleSpinBox):
+    """Custom double spin box that enforces a read-only text prefix."""
+    def __init__(self, prefix_text: str, parent: QWidget|None = None):
+        super().__init__(parent)
+        if prefix_text:
+            self.setPrefix(f"{prefix_text}: ")
+
 class uiSpinBoxRowWidget(QWidget):
     """A row of spinboxes with labels inside the input box."""
 
@@ -285,6 +294,110 @@ class uiSpinBoxRowWidget(QWidget):
             self.set_values(tuple([val for _ in self.spinners]))
 
 
+class uiDoubleSpinBoxRowWidget(QWidget):
+    """A row of double spinboxes with labels inside the input box."""
+
+    valuesChanged: Signal = Signal(tuple)
+
+    def __init__(self,
+            prefix: tuple[str, ...] = ("inl", "crl", "z"),
+            label: str = "DoubleSpinBoxes",
+            above: bool=True,
+            withsym: bool=True,
+            parent: QWidget|None = None):
+        super().__init__(parent)
+        self._is_syncing: bool = False
+        self.withsym: bool = withsym
+
+        self.label: QLabel = QLabel(label)
+        if above:
+            labelled_layout = QVBoxLayout(self)
+            layout = QHBoxLayout()
+        else:
+            labelled_layout = QHBoxLayout(self)
+            layout = labelled_layout
+        labelled_layout.setContentsMargins(0, 0, 0, 0)
+        labelled_layout.addWidget(self.label)
+        if above:
+            labelled_layout.addLayout(layout)
+
+        layout.setSpacing(15)
+        self.spinners: list[uiPrefixDoubleSpinBox] = []
+        for idx, nm in enumerate(prefix):
+            spinbox = uiPrefixDoubleSpinBox(nm)
+            self.spinners.append(spinbox)
+            layout.addWidget(spinbox)
+            _ = spinbox.valueChanged.connect(lambda val, theidx=idx: self.value_changedcb(theidx,val))
+        self.label.setBuddy(self.spinners[0])
+
+        if self.withsym:
+            self.symmetric: QCheckBox = QCheckBox("Symmetric")
+            _ = self.symmetric.toggled.connect(self.symmetry_cb)
+            layout.addWidget(self.symmetric)
+
+    def numbox(self):
+        return len(self.spinners)
+
+    def set_range(self, index: int, min_val: float, max_val: float, step_val: float):
+        """Helper to modify ranges and step increments of spin boxes."""
+        if index<0:
+            for sb in self.spinners:
+                sb.setRange(min_val, max_val)
+                sb.setSingleStep(step_val)
+        elif 0 <= index < len(self.spinners):
+            sb = self.spinners[index]
+            sb.setRange(min_val, max_val)
+            sb.setSingleStep(step_val)
+
+    def set_decimals(self, index: int, decimals: int):
+        """Helper to modify the number of displayed decimals of spin boxes."""
+        if index<0:
+            for sb in self.spinners:
+                sb.setDecimals(decimals)
+        elif 0 <= index < len(self.spinners):
+            self.spinners[index].setDecimals(decimals)
+
+    def set_values(self, values: tuple[float, ...]):
+        for sb, val in zip(self.spinners, values) :
+            _ = sb.blockSignals(True)
+            if self.withsym and self.symmetric.isChecked():
+                sb.setValue(values[0])
+            else:
+                sb.setValue(val)
+            _ =sb.blockSignals(False)
+        self.valuesChanged.emit(self.get_values())
+
+    def get_values(self):
+        return tuple([sb.value() for sb in self.spinners])
+
+    def value_changedcb(self, idx: int, val: float):
+        if self._is_syncing:
+            return
+        if self.withsym and self.symmetric.isChecked():
+            self._is_syncing = True
+            for i, sb in enumerate(self.spinners):
+                if i != idx:
+                    sb.setValue(val)
+            self._is_syncing = False
+        self.valuesChanged.emit(self.get_values())
+
+    def symmetry_cb(self, checked: bool):
+        if checked:
+            val = self.spinners[0].value()
+            self.set_values(tuple([val for _ in self.spinners]))
+
+
+def _decimal_places(value: Any) -> int:
+    """Return the number of decimal places represented by a numeric value or string."""
+    if value is None or isinstance(value, bool):
+        return 0
+    try:
+        exponent = Decimal(str(value).strip()).as_tuple().exponent
+    except (InvalidOperation, TypeError, ValueError):
+        return 0
+    return max(0, -exponent) if isinstance(exponent, int) else 0
+
+
 class uiDynamicParamsWidget(QWidget):
     """A container widget that dynamically creates controls from a parameters specification."""
 
@@ -316,6 +429,11 @@ class uiDynamicParamsWidget(QWidget):
             label = param_info.get("label", name)
             help_text = param_info.get("help")
             default_val = param_info.get("value")
+            prefix = param_info.get("prefix", "")
+            if isinstance(prefix, (list, tuple)):
+                prefix_tuple: tuple[str, ...] = tuple(str(p) for p in prefix) or ("",)
+            else:
+                prefix_tuple = (str(prefix or ""),)
 
             widget: QWidget | None = None
 
@@ -328,12 +446,32 @@ class uiDynamicParamsWidget(QWidget):
                     widget.setCurrentText(str(default_val))
 
             elif ptype == "number":
-                widget = uiSpinBoxRowWidget(prefix=[""], label=label, withsym=False, above=True)
+                widget = uiSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=False, above=True)
                 values = param_info.get("values")
                 if values and len(values) >= 3:
                     widget.set_range(-1, int(values[0]), int(values[1]), int(values[2]))
                 if default_val is not None:
                     widget.set_values((int(default_val),))
+
+            elif ptype == "float":
+                widget = uiDoubleSpinBoxRowWidget(prefix=prefix_tuple, label=label, withsym=False, above=True)
+                values = param_info.get("values")
+                decimals = param_info.get("decimals")
+                if decimals is not None:
+                    try:
+                        decimals = int(decimals)
+                    except (TypeError, ValueError):
+                        decimals = None
+                if decimals is None:
+                    hints: list[Any] = list(values) if isinstance(values, (list, tuple)) else []
+                    if default_val is not None:
+                        hints.append(default_val)
+                    decimals = max((_decimal_places(v) for v in hints), default=2)
+                widget.set_decimals(-1, decimals)
+                if values and len(values) >= 3:
+                    widget.set_range(-1, float(values[0]), float(values[1]), float(values[2]))
+                if default_val is not None:
+                    widget.set_values((float(default_val),))
 
             elif ptype == "text":
                 widget = uiLabelledLineEdit(label=label, above=True)
@@ -360,6 +498,9 @@ class uiDynamicParamsWidget(QWidget):
             elif ptype == "number":
                 vals = widget.get_values()
                 values[name] = vals[0] if vals else 0
+            elif ptype == "float":
+                vals = widget.get_values()
+                values[name] = vals[0] if vals else 0.0
             elif ptype == "text":
                 values[name] = widget.text()
             elif ptype == "boolean":
@@ -375,6 +516,8 @@ class uiDynamicParamsWidget(QWidget):
                     widget.setCurrentText(str(val))
                 elif ptype == "number":
                     widget.set_values((int(val),))
+                elif ptype == "float":
+                    widget.set_values((float(val),))
                 elif ptype == "text":
                     widget.setText(str(val))
                 elif ptype == "boolean":
